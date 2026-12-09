@@ -131,7 +131,7 @@
 
   </div>
 
-  <!-- Status Survey & Non Survey Section -->
+  <!-- Status Survey & Non Survey Section (Skenario A) -->
   <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
     <!-- Status Survey -->
     <div class="bg-slate-800 p-4 rounded-xl border border-slate-700">
@@ -287,6 +287,7 @@
               <th class="p-2.5">Marketing</th>
               <th class="p-2.5">Lokasi</th>
               <th class="p-2.5">Product</th>
+              <th class="p-2.5">Tgl Survey</th>
               <th class="p-2.5">Decision Final</th>
             </tr>
           </thead>
@@ -401,14 +402,12 @@
 
       const rawUrl = docUrl.trim();
 
-      // Cek apakah link yang tertempel di sheet berupa link FOLDER
       if (rawUrl.includes('/folders/')) {
         return `<a href="${rawUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 px-2.5 py-1 rounded text-[11px] font-semibold transition" title="Link mengarah ke Folder">
           <i class="fa-solid fa-folder-open"></i> Open Folder
         </a>`;
       }
 
-      // Ubah akhiran /view menjadi /preview agar file PDF terbuka langsung dalam mode baca penuh
       const directPdfUrl = rawUrl.replace(/\/view(\?.*)?$/, '/preview');
 
       return `<a href="${directPdfUrl}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 px-2.5 py-1 rounded text-[11px] font-semibold transition">
@@ -646,7 +645,7 @@
           hasSurveyDate: hasSurveyDate,
           keteranganSurvey: displayKeteranganSurvey,
           statusSurvey: statusAA || (isNonSurvey ? 'Non Survey' : 'Wajib Survey'),
-          tglSurveyProject: formattedSurveyDate || (hasSurveyDate ? tglProjectVal : '-'),
+          tglSurveyProject: formattedSurveyDate || (hasSurveyDate ? (tglProjectVal || tglKantorVal) : '-'),
           timeProcess: timeProcessVal,
           decisionCreditAppr: decisionCreditApprVal,
           decisionFinal: decisionFinalVal,
@@ -767,20 +766,21 @@
         if (decCreditLower.includes('approve')) countCreditApprApprove++;
         if (decFinalLower.includes('approve')) countFinalApprove++;
 
-        // LOGIKA BARU KATEGORI SURVEY & NON SURVEY
-        const isDecValid = decFinalLower.includes('approve') || decFinalLower.includes('reject');
+        // SKENARIO A: Decision Final Valid mencakup Approve, Reject, dan Cancel
+        const isDecValid = decFinalLower.includes('approve') || decFinalLower.includes('reject') || decFinalLower.includes('cancel');
 
         if (!t.isNonSurvey) {
           surveyTotalWajib++;
-          // Completed jika TERISI TANGGAL SURVEY (Kantor/Project) AND DECISION FINAL IS APPROVE / REJECT
-          if (t.hasSurveyDate && isDecValid) {
+          // Completed jika terisi tanggal survey & Decision Final (Approve/Reject/Cancel)
+          // ATAU jika Decision Final sudah Cancel (keluar dari antrean Pending Survey)
+          if ((t.hasSurveyDate && isDecValid) || decFinalLower.includes('cancel')) {
             surveyDoneCompleted++;
           } else {
             surveyPendingCount++;
           }
         } else {
           nonSurveyTotal++;
-          if (t.hasSurveyDate && isDecValid) {
+          if ((t.hasSurveyDate && isDecValid) || decFinalLower.includes('cancel')) {
             nonSurveyDone++;
           }
         }
@@ -905,25 +905,28 @@
       } else if (categoryType === 'SurveyCompleted') {
         items = currentFilteredTracking.filter(i => {
           const dec = (i.decisionFinal || '').toLowerCase();
-          return !i.isNonSurvey && i.hasSurveyDate && (dec.includes('approve') || dec.includes('reject'));
+          const isValid = dec.includes('approve') || dec.includes('reject') || dec.includes('cancel');
+          return !i.isNonSurvey && ((i.hasSurveyDate && isValid) || dec.includes('cancel'));
         });
-        titleText = "Survey Completed (Terisi Tgl & Decision Approve/Reject)";
+        titleText = "Survey Completed (Approve / Reject / Cancel)";
       } else if (categoryType === 'SurveyPending') {
         items = currentFilteredTracking.filter(i => {
           const dec = (i.decisionFinal || '').toLowerCase();
-          return !i.isNonSurvey && (!i.hasSurveyDate || (!dec.includes('approve') && !dec.includes('reject')));
+          const isValid = dec.includes('approve') || dec.includes('reject') || dec.includes('cancel');
+          return !i.isNonSurvey && !((i.hasSurveyDate && isValid) || dec.includes('cancel'));
         });
-        titleText = "Survey Pending";
+        titleText = "Pending Survey (Aktif / Belum Final)";
       } else if (categoryType === 'NonSurveyCompleted') {
         items = currentFilteredTracking.filter(i => {
           const dec = (i.decisionFinal || '').toLowerCase();
-          return i.isNonSurvey && i.hasSurveyDate && (dec.includes('approve') || dec.includes('reject'));
+          const isValid = dec.includes('approve') || dec.includes('reject') || dec.includes('cancel');
+          return i.isNonSurvey && ((i.hasSurveyDate && isValid) || dec.includes('cancel'));
         });
-        titleText = "Non Survey Completed";
+        titleText = "Non Survey Completed (Approve / Reject / Cancel)";
       }
 
       let countApprove = 0;
-      let countReject = 0;
+      let countRejectOrCancel = 0;
       let countOther = 0;
 
       items.forEach(i => {
@@ -931,7 +934,7 @@
         if (dec.includes('approve')) {
           countApprove++;
         } else if (dec.includes('reject') || dec.includes('cancel')) {
-          countReject++;
+          countRejectOrCancel++;
         } else {
           countOther++;
         }
@@ -952,7 +955,7 @@
         </div>
         <div class="bg-slate-900/80 p-3 rounded-lg border border-red-500/30">
           <p class="text-[10px] text-slate-400 font-semibold uppercase">Reject / Cancel</p>
-          <p class="text-xl font-extrabold text-red-400 mt-0.5">${countReject}</p>
+          <p class="text-xl font-extrabold text-red-400 mt-0.5">${countRejectOrCancel}</p>
         </div>
         <div class="bg-slate-900/80 p-3 rounded-lg border border-slate-500/30">
           <p class="text-[10px] text-slate-400 font-semibold uppercase">Lainnya / -</p>
@@ -962,7 +965,7 @@
 
       const tableBody = document.getElementById('decisionModalTableBody');
       if (items.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="6" class="p-3 text-center text-slate-500">Tidak ada data untuk kategori ini.</td></tr>`;
+        tableBody.innerHTML = `<tr><td colspan="7" class="p-3 text-center text-slate-500">Tidak ada data untuk kategori ini.</td></tr>`;
       } else {
         tableBody.innerHTML = items.map((item, idx) => `
           <tr class="hover:bg-slate-700/50 text-slate-300">
@@ -971,6 +974,7 @@
             <td class="p-2.5 text-blue-300">${item.marketing}</td>
             <td class="p-2.5 text-emerald-300">${item.lokasiProject}</td>
             <td class="p-2.5 text-amber-300 font-semibold">${item.product}</td>
+            <td class="p-2.5 text-slate-300">${item.tglSurveyProject}</td>
             <td class="p-2.5">${getDecisionBadge(item.decisionFinal)}</td>
           </tr>
         `).join('');
